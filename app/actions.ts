@@ -1,109 +1,99 @@
 "use server"
 
-import { PrismaClient } from "@prisma/client"
+
 import { revalidatePath } from "next/cache"
-import bcrypt from "bcryptjs"
 import { encrypt, decrypt } from "@/lib/crypto"
+import { createSupabaseServerClient } from "@/lib/supabase/server"
 
-const prisma = new PrismaClient()
 
-// User Actions
-export async function signUp(formData: any) {
-    const { username, email, password } = formData
-
-    const existingUser = await prisma.user.findFirst({
-        where: { OR: [{ email }, { username }] },
-    })
-
-    if (existingUser) {
-        return { error: "User with this email or username already exists." }
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10)
-
-    const user = await prisma.user.create({
-        data: {
-            username,
-            email,
-            password: hashedPassword,
-        },
-    })
-
-    return { user }
+interface PasswordFormData {
+    name: string
+    password: string
 }
 
-export async function signIn(formData: any) {
-    const { email, password } = formData
-
-    const user = await prisma.user.findFirst({
-        where: { OR: [{ email: email }, { username: email }] },
-    })
+// Fetches and decrypts password entries for the currently authenticated user
+export async function getPasswordEntries() {
+    const supabase = await createSupabaseServerClient()
+    const { data: { user } } = await supabase.auth.getUser()
 
     if (!user) {
-        return { error: "Invalid credentials." }
+        throw new Error("User not authenticated.")
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password)
+    const { data: entries, error } = await supabase
+        .from("Password")
+        .select("id, name, password, iv")
+        .eq("userId", user.id) // This should work if userId references auth.users
 
-    if (!isPasswordValid) {
-        return { error: "Invalid credentials." }
+    if (error) {
+        throw new Error(error.message)
     }
 
-    return { user }
-}
-
-// Password Entry Actions
-export async function getPasswordEntries(userId: string) {
-    if (!userId) return []
-    const entries = await prisma.password.findMany({
-        where: { userId },
-        orderBy: { name: "asc" },
-    })
-
-    // Decrypt passwords before sending to client
+    // Decrypt password before sending to the client
     return entries.map((entry) => {
-        // This assumes your 'iv' column stores both iv and authTag, separated by a colon.
-        // Let's adjust the schema and encryption logic for that.
         const [iv, authTag] = entry.iv.split(":")
         const decryptedPassword = decrypt({ iv, authTag, content: entry.password })
-        return { ...entry, password: decryptedPassword }
+        return { id: entry.id, name: entry.name, password: decryptedPassword }
     })
 }
 
-export async function createPasswordEntry(formData: any, userId: string) {
+// Creates a new, encrypted password entry
+export async function createPasswordEntry(formData: PasswordFormData) {
+    const supabase = await createSupabaseServerClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+        throw new Error("User not authenticated.")
+    }
+
     const { name, password } = formData
     const encrypted = encrypt(password)
 
-    await prisma.password.create({
-        data: {
-            name,
-            password: encrypted.content,
-            iv: `${encrypted.iv}:${encrypted.authTag}`, // Store IV and AuthTag together
-            userId,
-        },
+    const { error } = await supabase.from("Password").insert({
+        id: crypto.randomUUID(),
+        name,
+        password: encrypted.content,
+        iv: `${encrypted.iv}:${encrypted.authTag}`,
+        userId: user.id, // This is the Supabase Auth user ID
     })
+
+    if (error) {
+        throw new Error(error.message)
+    }
+
     revalidatePath("/")
 }
 
-export async function updatePasswordEntry(id: string, formData: any) {
+// Updates an existing password entry
+export async function updatePasswordEntry(id: string, formData: PasswordFormData) {
+    const supabase = await createSupabaseServerClient()
     const { name, password } = formData
     const encrypted = encrypt(password)
 
-    await prisma.password.update({
-        where: { id },
-        data: {
+    const { error } = await supabase
+        .from("Password")
+        .update({
             name,
             password: encrypted.content,
-            iv: `${encrypted.iv}:${encrypted.authTag}`, // Store IV and AuthTag together
-        },
-    })
+            iv: `${encrypted.iv}:${encrypted.authTag}`,
+        })
+        .eq("id", id)
+
+    if (error) {
+        throw new Error(error.message)
+    }
+
     revalidatePath("/")
 }
 
-
+// Deletes a password entry
 export async function deletePasswordEntry(id: string) {
-    await prisma.password.delete({
-        where: { id },
-    })
+    const supabase = await createSupabaseServerClient()
+    const { error } = await supabase.from("Password").delete().eq("id", id)
+
+    if (error) {
+        throw new Error(error.message)
+    }
+
     revalidatePath("/")
 }

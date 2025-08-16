@@ -8,14 +8,23 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label"
 import { Eye, EyeOff, Loader2 } from "lucide-react" // Add Loader2
 
+
+interface AuthFormData {
+    username: string
+    email: string
+    password: string
+    confirmPassword: string
+}
 interface AuthFormProps {
-    onAuthSubmit: (e: React.FormEvent, authForm: any, authMode: "signin" | "signup") => Promise<void>
+    onAuthSubmit: (e: React.FormEvent, authForm: AuthFormData, authMode: "signin" | "signup") => Promise<void>
     isLoading: boolean // Add this prop
 }
 
+
+
 export default function AuthForm({ onAuthSubmit, isLoading }: AuthFormProps) {
     const [authMode, setAuthMode] = useState<"signin" | "signup">("signin")
-    const [authForm, setAuthForm] = useState({ username: "", email: "", password: "", confirmPassword: "" })
+    const [authForm, setAuthForm] = useState<AuthFormData>({ username: "", email: "", password: "", confirmPassword: "" })
     const [showAuthPassword, setShowAuthPassword] = useState(false)
     const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 

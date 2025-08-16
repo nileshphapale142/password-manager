@@ -4,7 +4,8 @@ import { GeistSans } from "geist/font/sans"
 import { GeistMono } from "geist/font/mono"
 import "./globals.css"
 import { Toaster } from "@/components/ui/toaster"
-import AuthProvider from "@/components/authProvider"
+import SupabaseProvider from "@/components/supabase-auth-provider"
+
 
 export const metadata: Metadata = {
     title: "Password Manager",
@@ -28,10 +29,10 @@ html {
         `}</style>
             </head>
             <body>
-                <AuthProvider> 
+                <SupabaseProvider>
                     {children}
                     <Toaster />
-                </AuthProvider>
+                </SupabaseProvider>
             </body>
         </html>
     )

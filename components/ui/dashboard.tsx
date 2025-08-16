@@ -1,8 +1,8 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
-import { useSession, signOut } from "next-auth/react"
+import { useState, useEffect, useCallback } from "react"
+import { useSupabase } from "@/components/supabase-auth-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,7 +15,6 @@ import {
     updatePasswordEntry,
     deletePasswordEntry,
 } from "@/app/actions"
-import { useRouter } from "next/navigation"
 
 interface PasswordEntry {
     id: string
@@ -24,7 +23,7 @@ interface PasswordEntry {
 }
 
 export default function PasswordDashboard() {
-    const { data: session } = useSession()
+    const { user, supabase } = useSupabase()
     const { toast } = useToast()
 
     const [entries, setEntries] = useState<PasswordEntry[]>([])
@@ -32,22 +31,26 @@ export default function PasswordDashboard() {
     const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>({})
     const [showFormPassword, setShowFormPassword] = useState(false)
     const [formData, setFormData] = useState({ name: "", password: "" })
-    const router = useRouter()
 
-    const fetchEntries = async () => {
-        if (session?.user?.id) {
-            const userEntries = await getPasswordEntries(session.user.id)
-            setEntries(userEntries)
+    const fetchEntries = useCallback(async () => {
+        try {
+            const fetchedEntries = await getPasswordEntries()
+            setEntries(fetchedEntries)
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "Could not fetch entries."
+            toast({ title: "Error", description: message, variant: "destructive" })
         }
-    }
+    }, [toast])
 
     useEffect(() => {
-        fetchEntries()
-    }, [session])
+        if (user) {
+            fetchEntries()
+        }
+    }, [user, fetchEntries])
 
-    const handleSignOut = () => {
+    const handleSignOut = async () => {
+        await supabase.auth.signOut()
         toast({ title: "Success", description: "Signed out successfully!", variant: "success" })
-        signOut()
     }
 
     const handleSubmit = async (e: React.FormEvent) => {
@@ -56,20 +59,20 @@ export default function PasswordDashboard() {
             toast({ title: "Error", description: "Please fill in all fields.", variant: "destructive" })
             return
         }
-        if (!session?.user?.id) return
 
         try {
             if (editingId) {
                 await updatePasswordEntry(editingId, formData)
                 toast({ title: "Success", description: "Entry updated.", variant: "success" })
             } else {
-                await createPasswordEntry(formData, session.user.id)
+                await createPasswordEntry(formData)
                 toast({ title: "Success", description: "Entry created.", variant: "success" })
             }
-            await fetchEntries()
+            await fetchEntries() // Re-fetch data after mutation
             cancelEdit()
         } catch (error) {
-            toast({ title: "Error", description: "An unexpected error occurred.", variant: "destructive" })
+            const message = error instanceof Error ? error.message : "An unexpected error occurred."
+            toast({ title: "Error", description: message, variant: "destructive" })
         }
     }
 
@@ -79,14 +82,19 @@ export default function PasswordDashboard() {
     }
 
     const handleDelete = async (id: string) => {
-        await deletePasswordEntry(id)
-        await fetchEntries()
-        setShowPasswords((prev) => {
-            const updated = { ...prev }
-            delete updated[id]
-            return updated
-        })
-        toast({ title: "Success", description: "Entry deleted.", variant: "success" })
+        try {
+            await deletePasswordEntry(id)
+            await fetchEntries() // Re-fetch data after mutation
+            setShowPasswords((prev) => {
+                const updated = { ...prev }
+                delete updated[id]
+                return updated
+            })
+            toast({ title: "Success", description: "Entry deleted.", variant: "success" })
+        } catch (error) {
+            const message = error instanceof Error ? error.message : "Could not delete entry."
+            toast({ title: "Error", description: message, variant: "destructive" })
+        }
     }
 
     const togglePasswordVisibility = (id: string) => {
@@ -105,7 +113,7 @@ export default function PasswordDashboard() {
                 <div className="flex items-center justify-between">
                     <div className="text-center space-y-2">
                         <h1 className="text-3xl font-bold">Password Manager</h1>
-                        <p className="text-muted-foreground">Welcome back, {session?.user?.username}</p>
+                        <p className="text-muted-foreground">Welcome back, {user?.username || user?.email}</p>
                     </div>
                     <Button variant="outline" onClick={handleSignOut}>
                         <LogOut className="h-4 w-4 mr-2" />
@@ -132,7 +140,7 @@ export default function PasswordDashboard() {
                                         id="name"
                                         placeholder="e.g., Gmail, Facebook, Work Email"
                                         value={formData.name}
-                                        onChange={(e: any) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                                     />
                                 </div>
                                 <div className="space-y-2">
@@ -143,7 +151,7 @@ export default function PasswordDashboard() {
                                             type={showFormPassword ? "text" : "password"}
                                             placeholder="Enter password"
                                             value={formData.password}
-                                            onChange={(e: any) => setFormData((prev) => ({ ...prev, password: e.target.value }))}
+                                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFormData((prev) => ({ ...prev, password: e.target.value }))}
                                             className="flex-1"
                                         />
                                         <Button

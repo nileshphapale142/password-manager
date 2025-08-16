@@ -2,19 +2,27 @@
 
 import type React from "react"
 import { useState } from "react" // Remove useEffect if not needed
-import { useSession, signIn } from "next-auth/react"
 import LoadingScreen from "@/components/ui/loading"
 import { useToast } from "@/hooks/use-toast"
-import { signUp } from "./actions"
 import AuthForm from "@/components/ui/auth"
 import PasswordDashboard from "@/components/ui/dashboard"
+import { useSupabase } from "@/components/supabase-auth-provider"
+
+interface AuthFormData {
+    username: string
+    email: string
+    password: string
+    confirmPassword: string
+}
+
 
 export default function PasswordManager() {
-    const { status } = useSession()
+    const { user, supabase, isLoading: isSessionLoading } = useSupabase()
+
     const { toast } = useToast()
     const [isAuthLoading, setIsAuthLoading] = useState(false)
 
-    const handleAuthSubmit = async (e: React.FormEvent, authForm: any, authMode: "signin" | "signup") => {
+    const handleAuthSubmit = async (e: React.FormEvent, authForm: AuthFormData, authMode: "signin" | "signup") => {
         e.preventDefault()
         setIsAuthLoading(true)
 
@@ -34,32 +42,38 @@ export default function PasswordManager() {
                     return
                 }
 
-                const result = await signUp(authForm)
 
-                if (result.error) {
-                    toast({ title: "Error", description: result.error, variant: "destructive" })
-                } else if (result.user) {
-                    toast({ title: "Success", description: "Account created successfully!", variant: "success" })
-                    // Automatically sign in the user after successful sign-up
-                    const signInResult = await signIn("credentials", {
-                        redirect: false,
-                        email: authForm.email,
-                        password: authForm.password,
-                    })
+                const { error } = await supabase.auth.signUp({
+                    email: authForm.email,
+                    password: authForm.password,
+                    options: {
+                        // You can pass additional user metadata here
+                        data: {
+                            username: authForm.username,
+                        },
+                    },
+                })
 
-                    if (signInResult?.error) {
-                        toast({ title: "Error", description: "Error signing in after account creation.", variant: "destructive" })
-                    }
+
+                if (error) {
+                    toast({ title: "Sign-up Error", description: error.message, variant: "destructive" })
+                } else {
+                    toast({ title: "Success", description: "Account created! Please check your email to verify.", variant: "success" })
                 }
             } else {
-                const result = await signIn("credentials", {
-                    redirect: false,
+                // Sign-in logic
+                if (!authForm.email.trim() || !authForm.password.trim()) {
+                    toast({ title: "Error", description: "Please fill in all fields.", variant: "destructive" })
+                    return
+                }
+
+                const { error } = await supabase.auth.signInWithPassword({
                     email: authForm.email,
                     password: authForm.password,
                 })
 
-                if (result?.error) {
-                    toast({ title: "Error", description: "Invalid credentials.", variant: "destructive" })
+                if (error) {
+                    toast({ title: "Sign-in Error", description: "Invalid credentials.", variant: "destructive" })
                 } else {
                     toast({ title: "Success", description: "Signed in successfully!", variant: "success" })
                 }
@@ -69,11 +83,11 @@ export default function PasswordManager() {
         }
     }
 
-    if (status === "loading") {
+    if (isSessionLoading) {
         return <LoadingScreen />
     }
 
-    if (status === "authenticated") {
+    if (user?.isAuthenticated) {
         return <PasswordDashboard />
     }
 
