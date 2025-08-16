@@ -3,7 +3,7 @@
 import type React from "react"
 
 import { useState, useEffect } from "react"
-import { useSessio } from "next-auth/react"
+import { useSession, signIn, signOut } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -12,7 +12,6 @@ import { Trash2, Edit, Eye, EyeOff, Plus, LogOut } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import {
     signUp,
-    signIn,
     getPasswordEntries,
     createPasswordEntry,
     updatePasswordEntry,
@@ -32,10 +31,10 @@ interface User {
 }
 
 export default function PasswordManager() {
-    const [isAuthenticated, setIsAuthenticated] = useState(false)
+    const { data: session, status } = useSession() // Use the session hook
+    const isAuthenticated = status === "authenticated"
+
     const [authMode, setAuthMode] = useState<"signin" | "signup">("signin")
-    const [users, setUsers] = useState<User[]>([])
-    const [currentUser, setCurrentUser] = useState<User | null>(null)
     const [authForm, setAuthForm] = useState({ username: "", email: "", password: "", confirmPassword: "" })
     const [showAuthPassword, setShowAuthPassword] = useState(false)
     const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -48,10 +47,10 @@ export default function PasswordManager() {
     const { toast } = useToast()
 
     useEffect(() => {
-        if (currentUser) {
-            getPasswordEntries(currentUser.id).then(setEntries)
+        if (isAuthenticated && session?.user?.id) {
+            getPasswordEntries(session.user.id).then(setEntries)
         }
-    }, [currentUser])
+    }, [isAuthenticated, session])
 
     const handleAuthSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -76,27 +75,20 @@ export default function PasswordManager() {
             if (result.error) {
                 toast({ title: "Error", description: result.error, variant: "destructive" })
             } else if (result.user) {
-                setCurrentUser(result.user)
-                setIsAuthenticated(true)
-                toast({ title: "Success", description: "Account created successfully!", variant: "success" })
+                toast({ title: "Success", description: "Account created! Please sign in.", variant: "success" })
+                setAuthMode("signin") // Switch to sign-in form
             }
         } else {
-            if (!authForm.email.trim() || !authForm.password.trim()) {
-                toast({
-                    title: "Error",
-                    description: "Please fill in both email and password fields.",
-                    variant: "destructive",
-                })
-                return
-            }
+            // Use NextAuth's signIn function
+            const result = await signIn("credentials", {
+                redirect: false, // Don't redirect, handle result manually
+                email: authForm.email,
+                password: authForm.password,
+            })
 
-            const result = await signIn(authForm)
-
-            if (result.error) {
-                toast({ title: "Error", description: result.error, variant: "destructive" })
-            } else if (result.user) {
-                setCurrentUser(result.user)
-                setIsAuthenticated(true)
+            if (result?.error) {
+                toast({ title: "Error", description: "Invalid credentials.", variant: "destructive" })
+            } else {
                 toast({ title: "Success", description: "Signed in successfully!", variant: "success" })
             }
         }
@@ -107,10 +99,7 @@ export default function PasswordManager() {
     }
 
     const handleSignOut = () => {
-        setIsAuthenticated(false)
-        setCurrentUser(null)
-        setEntries([])
-        setAuthForm({ username: "", email: "", password: "", confirmPassword: "" })
+        signOut() // Use NextAuth's signOut function
         toast({
             title: "Success",
             description: "Signed out successfully!",
@@ -131,7 +120,7 @@ export default function PasswordManager() {
             return
         }
 
-        if (!currentUser) {
+        if (!isAuthenticated || !session?.user?.id) {
             toast({ title: "Error", description: "You must be logged in.", variant: "destructive" })
             return
         }
@@ -146,7 +135,7 @@ export default function PasswordManager() {
                     variant: "success",
                 })
             } else {
-                await createPasswordEntry(formData, currentUser.id)
+                await createPasswordEntry(formData, session.user.id)
                 toast({
                     title: "Success",
                     description: "Password entry created successfully.",
@@ -154,7 +143,7 @@ export default function PasswordManager() {
                 })
             }
             // Refetch entries after submission
-            const updatedEntries = await getPasswordEntries(currentUser.id)
+            const updatedEntries = await getPasswordEntries(session.user.id)
             setEntries(updatedEntries)
         } catch (error) {
             toast({ title: "Error", description: "An unexpected error occurred.", variant: "destructive" })
@@ -171,10 +160,10 @@ export default function PasswordManager() {
     }
 
     const handleDelete = async (id: string) => {
-        if (!currentUser) return
+        if (!isAuthenticated || !session?.user?.id) return
         await deletePasswordEntry(id)
         // Refetch entries after deletion
-        const updatedEntries = await getPasswordEntries(currentUser.id)
+        const updatedEntries = await getPasswordEntries(session.user.id)
         setEntries(updatedEntries)
         setShowPasswords((prev) => {
             const updated = { ...prev }
@@ -319,7 +308,7 @@ export default function PasswordManager() {
                 <div className="flex items-center justify-between">
                     <div className="text-center space-y-2">
                         <h1 className="text-3xl font-bold">Password Manager</h1>
-                        <p className="text-muted-foreground">Welcome back, {currentUser?.username}</p>
+                        <p className="text-muted-foreground">Welcome back, {session?.user?.username}</p>
                     </div>
                     <Button variant="outline" onClick={handleSignOut}>
                         <LogOut className="h-4 w-4 mr-2" />
