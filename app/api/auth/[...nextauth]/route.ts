@@ -45,6 +45,7 @@ export const authOptions = {
     ],
     session: {
         strategy: "jwt" as const,
+        maxAge: 24 * 60 * 60,
     },
     callbacks: {
         async jwt({ token, user }: any) {
@@ -64,9 +65,10 @@ export const authOptions = {
             return session
         },
     },
-    pages: {
-        signIn: "/", // Redirect to home page for sign-in
-    },
+    // pages: {
+    //     signIn: "/",
+    //     signOut: "/" // Redirect to home page for sign-in
+    // },
 }
 
 const handler = NextAuth(authOptions)

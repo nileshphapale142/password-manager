@@ -3,38 +3,9 @@
 import { PrismaClient } from "@prisma/client"
 import { revalidatePath } from "next/cache"
 import bcrypt from "bcryptjs"
-import crypto from "crypto"
+import { encrypt, decrypt } from "@/lib/crypto"
 
 const prisma = new PrismaClient()
-
-// --- Encryption Setup ---
-const algorithm = "aes-256-gcm"
-const secretKey = process.env.ENCRYPTION_KEY
-
-if (!secretKey || secretKey.length !== 64) {
-    throw new Error("ENCRYPTION_KEY environment variable must be a 64-character hex string.")
-}
-
-const key = Buffer.from(secretKey, "hex")
-
-function encrypt(text: string) {
-    const iv = crypto.randomBytes(16)
-    const cipher = crypto.createCipheriv(algorithm, key, iv)
-    const encrypted = Buffer.concat([cipher.update(text), cipher.final()])
-    const authTag = cipher.getAuthTag()
-    return {
-        iv: iv.toString("hex"),
-        content: encrypted.toString("hex"),
-        authTag: authTag.toString("hex"),
-    }
-}
-
-function decrypt(hash: { iv: string; content: string; authTag: string }) {
-    const decipher = crypto.createDecipheriv(algorithm, key, Buffer.from(hash.iv, "hex"))
-    decipher.setAuthTag(Buffer.from(hash.authTag, "hex"))
-    const decrypted = Buffer.concat([decipher.update(Buffer.from(hash.content, "hex")), decipher.final()])
-    return decrypted.toString()
-}
 
 // User Actions
 export async function signUp(formData: any) {
